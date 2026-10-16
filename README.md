@@ -11,43 +11,6 @@ The benchmark uses 512-bp sequence windows and five tasks:
 
 The two evaluation axes are hard_negative and cultivar_held_out. The supported models are DNABERT-2, PlantCAD2, NT-v2, AgroNT, and OneGenomeRice. Each model can be evaluated with frozen_feature or fine_tuning.
 
-All paths in this README are placeholders. Replace /path/to/benchmark, /path/to/genomes, /path/to/models, and /path/to/prepared with paths in your own environment. No command assumes a particular workstation, cluster, username, or drive letter.
-
-## Included Files
-
-The release keeps only the code needed for data construction and downstream training:
-
-~~~text
-rice_benchmark_github/
-├── rice_benchmark/
-│   ├── cli.py                 # dataset and run-configuration CLI
-│   ├── dataset.py             # sample generation and balanced sampling
-│   ├── fasta.py               # FASTA loading and window extraction
-│   ├── gff3.py                # GFF3 parsing and transcript construction
-│   ├── manual_runner.py       # unified training and evaluation
-│   ├── model_registry.py      # supported models and defaults
-│   ├── protocol.py            # common training protocol
-│   ├── schemas.py             # typed pipeline records
-│   ├── splits.py              # chromosome, contig, and block manifests
-│   └── tasks.py               # functional-site and region definitions
-└── scripts/
-    ├── filter_canonical_chromosomes.py
-    └── validate_benchmark_dataset.py
-~~~
-
-## Installation
-
-Dataset construction uses Python's standard library only:
-
-~~~bash
-cd /path/to/benchmark/rice_benchmark_github
-python -m venv .venv-data
-source .venv-data/bin/activate
-python -m pip install -r requirements-data-build.txt
-python -m rice_benchmark.cli --help
-~~~
-
-Training requires a compatible PyTorch build and a model-specific environment.
 
 ## Input Data
 
@@ -112,7 +75,7 @@ for TASK in splice_donor splice_acceptor translation_start translation_stop; do
 done
 ~~~
 
-Build utr_cds_3class separately with per-class targets train=8000, val=1000, and test=1000:
+Build utr_cds_3class separately with per-class targets such as train=8000, val=1000, and test=1000:
 
 ~~~bash
 python -m rice_benchmark.cli build-multi-genome-hard-negative-dataset --genome-specs-json /path/to/prepared/hard_negative_genomes.json --task utr_cds_3class --window-size 512 --boundary-slack 16 --step-size 32 --target-per-class-by-split train=8000 val=1000 test=1000 --seed 13 --output-dir /path/to/prepared/hard_negative/utr_cds_3class
@@ -146,12 +109,6 @@ For the three-class task use train=8000 val=1000 test=1000. For cross-cultivar d
 
 ## Training
 
-### Common protocol
-
-The unified runner uses a one-hidden-layer MLP classifier and masked mean pooling over backbone hidden states. Early stopping has patience 5. Binary tasks select the best checkpoint by validation MCC; utr_cds_3class selects it by validation Macro-F1. The test set is evaluated with that best checkpoint.
-
-The default effective global batch size is 256 for frozen_feature and 64 for fine_tuning. Gradient accumulation reaches the target global batch size, so per-device batch size controls GPU memory. The default scheduler is cosine decay with a 6% warm-up ratio, and the default seed is 13.
-
 ### 1. Create a run configuration
 
 Each run represents one model, task, evaluation axis, and training mode:
@@ -174,35 +131,6 @@ Setting num-devices alone does not distribute the model. Use torchrun and the fs
 CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 -m rice_benchmark.manual_runner --config /path/to/runs/ntv2_splice_donor_hard_frozen/config.json --per-device-train-batch-size 16 --per-device-eval-batch-size 32 --num-devices 2 --distributed-strategy fsdp --precision bf16
 ~~~
 
-### 4. Run every task for one model
-
-The following template runs 20 combinations: five tasks, two evaluation axes, and two training modes. Run it once in the environment compatible with the selected model, then repeat it for each other model with its own path, environment, batch sizes, and precision.
-
-~~~bash
-#!/usr/bin/env bash
-set -euo pipefail
-BENCHMARK_ROOT=/path/to/benchmark/rice_benchmark_github
-DATA_ROOT=/path/to/prepared
-MODEL_NAME=DNABERT-2
-MODEL_PATH=/path/to/models/DNABERT-2-117M
-RUN_ROOT=/path/to/runs/$MODEL_NAME
-TRAIN_BATCH=8
-EVAL_BATCH=16
-NUM_DEVICES=1
-PRECISION=fp16
-cd $BENCHMARK_ROOT
-for AXIS in hard_negative cultivar_held_out; do
-  for TASK in splice_donor splice_acceptor translation_start translation_stop utr_cds_3class; do
-    for MODE in frozen_feature fine_tuning; do
-      DATASET_DIR=$DATA_ROOT/$AXIS/$TASK
-      RUN_DIR=$RUN_ROOT/$AXIS-$TASK-$MODE
-      mkdir -p $RUN_DIR
-      python -m rice_benchmark.cli write-run-config --model-name $MODEL_NAME --model-path $MODEL_PATH --tokenizer-path $MODEL_PATH --task $TASK --eval-axis $AXIS --mode $MODE --dataset-dir $DATASET_DIR --output-dir $RUN_DIR --config-path $RUN_DIR/config.json
-      python -m rice_benchmark.manual_runner --config $RUN_DIR/config.json --per-device-train-batch-size $TRAIN_BATCH --per-device-eval-batch-size $EVAL_BATCH --num-devices $NUM_DEVICES --precision $PRECISION
-    done
-  done
-done
-~~~
 
 
 ## Outputs
