@@ -30,10 +30,9 @@ rice_benchmark_github/
 │   ├── schemas.py             # typed pipeline records
 │   ├── splits.py              # chromosome, contig, and block manifests
 │   └── tasks.py               # functional-site and region definitions
-├── scripts/
-│   ├── filter_canonical_chromosomes.py
-│   └── validate_benchmark_dataset.py
-└── requirements-data-build.txt
+└── scripts/
+    ├── filter_canonical_chromosomes.py
+    └── validate_benchmark_dataset.py
 ~~~
 
 ## Installation
