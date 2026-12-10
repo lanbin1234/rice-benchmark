@@ -37,7 +37,7 @@ MODEL_SPECS: dict[str, ModelSpec] = {
     ),
     "PlantCAD2": ModelSpec(
         benchmark_name="PlantCAD2",
-        huggingface_id="kuleshov-group/PlantCAD2-Small-l24-d0768",
+        huggingface_id="kuleshov-group/PlantCAD2-Medium-l48-d1024",
         suggested_precision="bf16",
         suggested_train_micro_batch=4,
         suggested_eval_micro_batch=8,
