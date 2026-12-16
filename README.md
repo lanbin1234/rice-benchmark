@@ -137,3 +137,105 @@ CUDA_VISIBLE_DEVICES=0,1 torchrun --standalone --nproc_per_node=2 -m rice_benchm
 
 Each dataset directory contains train.jsonl, val.jsonl, test.jsonl, and statistics. Each run directory contains config.json, best_checkpoint.pt, train_log.json, and run_summary.json. The summary records the selected epoch, validation metric, test metrics, and stratified test metrics.
 
+## Supplementary Baselines and Analyses
+
+This section explains how to run the two non-foundation-model baselines (a from-scratch CNN and a 4-mer k-mer logistic regression) and the two supplementary analyses (motif-matched negatives and sequence-similarity stratification) reported in the manuscript.
+
+### Dependencies
+
+These scripts require the benchmark environment plus the following packages:
+
+```bash
+pip install torch transformers numpy scikit-learn
+```
+
+### Setup
+
+All scripts import the `rice_benchmark` package, so add the repository root to `PYTHONPATH` before running:
+
+```bash
+export PYTHONPATH=/path/to/rice-benchmark:$PYTHONPATH
+```
+
+### Input data
+
+The baselines and analyses read the same `train.jsonl` / `val.jsonl` / `test.jsonl` files produced by the benchmark dataset builder. Each line is a JSON object containing at least the `sequence` (the 512-bp DNA window) and `label` fields. The directory layout follows the two evaluation axes, e.g. `/path/to/dataset/<axis>/<task>/`, where `<axis>` is `hard_negative` or `cultivar_held_out` and `<task>` is one of the five task names.
+
+### 1. Non-foundation-model baselines
+
+#### From-scratch CNN (`cnn_baseline.py`)
+
+Trains a small dilated CNN from scratch on one task directory and reports the same metrics as the main benchmark.
+
+```bash
+python cnn_baseline.py \
+  --data-dir /path/to/dataset/<axis>/<task> \
+  --output /path/to/cnn_metrics.json
+```
+
+`--data-dir` must contain `train.jsonl`, `val.jsonl`, and `test.jsonl`. Optional arguments: `--seed`, `--lr`, `--batch-size`, `--max-epochs`, `--patience`, `--cpu`.
+
+#### k-mer logistic regression (`kmer_baseline.py`)
+
+Fits a 4-mer logistic regression on the same task directory.
+
+```bash
+python kmer_baseline.py \
+  --data-dir /path/to/dataset/<axis>/<task> \
+  --output /path/to/kmer_metrics.json
+```
+
+Optional arguments: `--C` (regularization strength), `--max-iter`.
+
+### 2. Experiment A: motif-matched negative samples
+
+This analysis builds pseudo-site and GC-matched negative samples for the held-out cultivar and re-evaluates the existing cross-cultivar checkpoints against them.
+
+#### Step 1 — Build the held-out-cultivar hard-negative test set (`build_zh11_hard_negatives.py`)
+
+```bash
+python build_zh11_hard_negatives.py \
+  --fasta /path/to/held_out_cultivar.fasta \
+  --gff3  /path/to/held_out_cultivar.gff \
+  --task <task> \
+  --output-dir /path/to/exp_a/<task>
+```
+
+Run once per binary task (`splice_donor`, `splice_acceptor`, `translation_start`, `translation_stop`). This produces three test subsets (`test_standard.jsonl`, `test_pseudo.jsonl`, `test_gc_matched.jsonl`) and a `build_stats.json`.
+
+#### Step 2 — Evaluate with a cross-cultivar checkpoint (`evaluate_motif_matched.py`)
+
+```bash
+python evaluate_motif_matched.py \
+  --run-summary /path/to/checkpoints/<task>/<mode>/run_summary.json \
+  --checkpoint  /path/to/checkpoints/<task>/<mode>/best_checkpoint.pt \
+  --test-dir /path/to/exp_a/<task> \
+  --output /path/to/exp_a/<task>/metrics.json
+```
+
+Optional arguments: `--batch-size`, `--precision {fp32,fp16,bf16}`, `--cpu`.
+
+### 3. Experiment B: sequence-similarity stratification
+
+This analysis computes, for every held-out test sample, the sequence identity to its nearest training window and summarizes performance per identity bin.
+
+#### Step 1 — Per-sample prediction (`predict_test.py`)
+
+```bash
+python predict_test.py \
+  --run-summary /path/to/checkpoints/<task>/<mode>/run_summary.json \
+  --checkpoint  /path/to/checkpoints/<task>/<mode>/best_checkpoint.pt \
+  --test-jsonl /path/to/dataset/cultivar_held_out/<task>/test.jsonl \
+  --output /path/to/exp_b/predictions.jsonl
+```
+
+#### Step 2 — Identity stratification (`similarity_stratify.py`, CPU-only)
+
+```bash
+python similarity_stratify.py \
+  --test-jsonl  /path/to/dataset/cultivar_held_out/<task>/test.jsonl \
+  --train-jsonl /path/to/dataset/cultivar_held_out/<task>/train.jsonl \
+  --predictions /path/to/exp_b/predictions.jsonl \
+  --output /path/to/exp_b/similarity_stratified.csv
+```
+
